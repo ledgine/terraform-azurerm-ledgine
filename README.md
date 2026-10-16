@@ -10,3 +10,5 @@ Initialize with a real backend config first:
 cp backend.tf.example backend.tf
 terraform init
 ```
+
+For an isolated fictional demonstration with HTTPS hosting, a private API and PostgreSQL, use the separate [demo environment](demo/README.md). Its state and resources are independent of this scaffold.
