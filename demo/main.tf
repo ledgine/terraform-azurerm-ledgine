@@ -175,6 +175,7 @@ resource "azurerm_container_app" "api" {
   container_app_environment_id = azurerm_container_app_environment.main.id
   resource_group_name          = azurerm_resource_group.demo.name
   revision_mode                = "Single"
+  workload_profile_name        = "Consumption"
   identity {
     type         = "UserAssigned"
     identity_ids = [azurerm_user_assigned_identity.pull.id]
@@ -244,6 +245,7 @@ resource "azurerm_container_app" "web" {
   container_app_environment_id = azurerm_container_app_environment.main.id
   resource_group_name          = azurerm_resource_group.demo.name
   revision_mode                = "Single"
+  workload_profile_name        = "Consumption"
   identity {
     type         = "UserAssigned"
     identity_ids = [azurerm_user_assigned_identity.pull.id]
@@ -315,6 +317,7 @@ resource "azurerm_container_app_job" "seed" {
   container_app_environment_id = azurerm_container_app_environment.main.id
   replica_timeout_in_seconds   = 1800
   replica_retry_limit          = 0
+  workload_profile_name        = "Consumption"
   manual_trigger_config {
     parallelism              = 1
     replica_completion_count = 1

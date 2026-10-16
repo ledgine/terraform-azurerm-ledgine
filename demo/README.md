@@ -38,7 +38,7 @@ az containerapp job start --resource-group <group> --name cellarum-demo-seed
 az containerapp job execution list --resource-group <group> --name cellarum-demo-seed
 ```
 
-Retrieve the sensitive `demo_key` output only into a private credential channel. Use the app's existing API-key sign-in or fragment-based sign-in link; never put the key in query parameters. Verify dashboard counts, a Network workspace, a Systems relationship view, Consumables and an asset record in the deployed app.
+Retrieve the sensitive `demo_key` output only into a private credential channel. Use the app's existing API-key sign-in form. The fragment sign-in helper is deliberately limited to localhost and refuses hosted demo links. Never put the key in query parameters. Verify dashboard counts, a Network workspace, a Systems relationship view, Consumables and an asset record in the deployed app.
 
 ## Operation and retirement
 
