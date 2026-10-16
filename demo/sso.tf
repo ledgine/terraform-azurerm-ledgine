@@ -49,9 +49,9 @@ resource "azuread_application" "api" {
     id                   = random_uuid.api_admin_role.result
     allowed_member_types = ["User"]
     description          = "Administer this isolated inventory environment."
-    display_name         = "Demonstration administrator"
+    display_name         = var.environment == "demo" ? "Demonstration administrator" : "Development administrator"
     enabled              = true
-    value                = "Cellarum.Demo.Admin"
+    value                = local.admin_role
   }
   lifecycle { ignore_changes = [identifier_uris] }
 }

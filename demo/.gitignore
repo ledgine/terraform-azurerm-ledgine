@@ -6,3 +6,4 @@
 *.tfvars.json
 backend.hcl
 *.log
+__pycache__/

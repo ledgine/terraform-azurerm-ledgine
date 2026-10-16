@@ -37,13 +37,30 @@ variable "api_image" {
   default = "api:demo"
 }
 locals {
-  tags          = { application = "Cellarum", environment = "demo", data = "fictional" }
-  bootstrap_key = "cellar_${random_id.key.hex}_${random_password.key.result}"
+  tags          = { application = "Cellarum", environment = var.environment, data = var.environment == "demo" ? "fictional" : "institutional" }
+  bootstrap_key = var.allow_legacy_api_keys_during_cutover ? "cellar_${random_id.key[0].hex}_${random_password.key[0].result}" : null
+  admin_role    = var.environment == "demo" ? "Cellarum.Demo.Admin" : "Cellarum.Dev.Admin"
   web_url       = "https://${var.name}-web.${azurerm_container_app_environment.main.default_domain}"
 }
 resource "random_id" "suffix" { byte_length = 4 }
-resource "random_id" "key" { byte_length = 4 }
+variable "allow_legacy_api_keys_during_cutover" {
+  type    = bool
+  default = false
+}
+moved {
+  from = random_id.key
+  to   = random_id.key[0]
+}
+moved {
+  from = random_password.key
+  to   = random_password.key[0]
+}
+resource "random_id" "key" {
+  count       = var.allow_legacy_api_keys_during_cutover ? 1 : 0
+  byte_length = 4
+}
 resource "random_password" "key" {
+  count   = var.allow_legacy_api_keys_during_cutover ? 1 : 0
   length  = 48
   special = false
 }
@@ -52,6 +69,7 @@ resource "random_password" "database" {
   special = false
 }
 resource "random_password" "auth" {
+  keepers = { authentication = "entra-sso-v1" }
   length  = 48
   special = false
 }
@@ -189,9 +207,12 @@ resource "azurerm_container_app" "api" {
     name  = "database-url"
     value = "postgresql+asyncpg://cellarum:${random_password.database.result}@${azurerm_postgresql_flexible_server.database.fqdn}:5432/cellarum?ssl=require"
   }
-  secret {
-    name  = "bootstrap-key"
-    value = local.bootstrap_key
+  dynamic "secret" {
+    for_each = var.allow_legacy_api_keys_during_cutover ? [1] : []
+    content {
+      name  = "bootstrap-key"
+      value = local.bootstrap_key
+    }
   }
   ingress {
     external_enabled           = false
@@ -214,9 +235,28 @@ resource "azurerm_container_app" "api" {
         name        = "DATABASE_URL"
         secret_name = "database-url"
       }
-      env {
-        name        = "BOOTSTRAP_API_KEY"
-        secret_name = "bootstrap-key"
+      dynamic "env" {
+        for_each = var.allow_legacy_api_keys_during_cutover ? [1] : []
+        content {
+          name        = "BOOTSTRAP_API_KEY"
+          secret_name = "bootstrap-key"
+        }
+      }
+      dynamic "env" {
+        for_each = {
+          OIDC_ISSUER               = "https://login.microsoftonline.com/${var.tenant_id}/v2.0"
+          OIDC_AUDIENCE             = azuread_application.api.client_id
+          OIDC_REQUIRED_ROLES       = jsonencode([local.admin_role])
+          OIDC_REQUIRED_SCOPES      = jsonencode(["access_as_user"])
+          OIDC_ALLOWED_CLIENT_IDS   = jsonencode([azuread_application.web.client_id])
+          OIDC_PLATFORM_ADMIN_ROLES = jsonencode([local.admin_role])
+          OIDC_EMAIL_TRUSTED        = "true"
+          API_KEY_AUTH_ENABLED      = var.allow_legacy_api_keys_during_cutover ? "true" : "false"
+        }
+        content {
+          name  = env.key
+          value = env.value
+        }
       }
       startup_probe {
         transport               = "HTTP"
@@ -259,6 +299,10 @@ resource "azurerm_container_app" "web" {
     name  = "auth-secret"
     value = random_password.auth.result
   }
+  secret {
+    name  = "entra-client-secret"
+    value = azuread_application_password.web.value
+  }
   ingress {
     external_enabled           = true
     target_port                = 3000
@@ -294,7 +338,22 @@ resource "azurerm_container_app" "web" {
       }
       env {
         name  = "CELLARUM_DEV_LOGIN"
-        value = "true"
+        value = "false"
+      }
+      env {
+        name        = "AUTH_MICROSOFT_ENTRA_ID_SECRET"
+        secret_name = "entra-client-secret"
+      }
+      dynamic "env" {
+        for_each = {
+          AUTH_MICROSOFT_ENTRA_ID_ID     = azuread_application.web.client_id
+          AUTH_MICROSOFT_ENTRA_ID_ISSUER = "https://login.microsoftonline.com/${var.tenant_id}/v2.0"
+          CELLARUM_API_SCOPE             = "api://${azuread_application.api.client_id}/access_as_user"
+        }
+        content {
+          name  = env.key
+          value = env.value
+        }
       }
       env {
         name  = "CELLARUM_TIME_ZONE"
@@ -308,10 +367,10 @@ resource "azurerm_container_app" "web" {
     }
   }
   tags       = local.tags
-  depends_on = [azurerm_role_assignment.pull]
+  depends_on = [azurerm_role_assignment.pull, azuread_app_role_assignment.web_access, azuread_app_role_assignment.api_access, azuread_service_principal_delegated_permission_grant.api]
 }
 resource "azurerm_container_app_job" "seed" {
-  count                        = var.deploy_apps ? 1 : 0
+  count                        = var.deploy_apps && var.environment == "demo" && var.allow_legacy_api_keys_during_cutover ? 1 : 0
   name                         = "${var.name}-seed"
   location                     = var.location
   resource_group_name          = azurerm_resource_group.demo.name
@@ -356,11 +415,53 @@ resource "azurerm_container_app_job" "seed" {
   tags       = local.tags
   depends_on = [azurerm_role_assignment.pull]
 }
+resource "azurerm_container_app_job" "retire_legacy_key" {
+  count                        = var.deploy_apps && var.environment == "demo" && var.allow_legacy_api_keys_during_cutover ? 1 : 0
+  name                         = "${var.name}-retire-key"
+  location                     = var.location
+  resource_group_name          = azurerm_resource_group.demo.name
+  container_app_environment_id = azurerm_container_app_environment.main.id
+  replica_timeout_in_seconds   = 300
+  replica_retry_limit          = 0
+  workload_profile_name        = "Consumption"
+  manual_trigger_config {
+    parallelism              = 1
+    replica_completion_count = 1
+  }
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.pull.id]
+  }
+  registry {
+    server   = azurerm_container_registry.main.login_server
+    identity = azurerm_user_assigned_identity.pull.id
+  }
+  secret {
+    name  = "bootstrap-key"
+    value = local.bootstrap_key
+  }
+  template {
+    container {
+      name    = "seed"
+      image   = "${azurerm_container_registry.main.login_server}/${var.api_image}"
+      cpu     = 0.5
+      memory  = "1Gi"
+      command = ["python", "-c"]
+      args    = [file("${path.module}/retire-legacy-key.py")]
+      env {
+        name  = "API_URL"
+        value = "https://${azurerm_container_app.api[0].ingress[0].fqdn}"
+      }
+      env {
+        name        = "BOOTSTRAP_API_KEY"
+        secret_name = "bootstrap-key"
+      }
+    }
+  }
+  tags       = local.tags
+  depends_on = [azurerm_role_assignment.pull]
+}
 output "registry_name" { value = azurerm_container_registry.main.name }
 output "registry_server" { value = azurerm_container_registry.main.login_server }
 output "resource_group_name" { value = azurerm_resource_group.demo.name }
 output "web_url" { value = local.web_url }
-output "demo_key" {
-  value     = local.bootstrap_key
-  sensitive = true
-}

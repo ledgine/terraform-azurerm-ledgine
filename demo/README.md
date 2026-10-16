@@ -1,47 +1,55 @@
-# Fictional demonstration environment
+# Isolated demonstration and development environments
 
-This separate Terraform root runs a token-protected web demonstration over HTTPS. Only the web app has public ingress. The API has environment-internal ingress; PostgreSQL 16 has private networking and seven-day backup retention. Container images are pulled through a dedicated managed identity. Registry administrator credentials are disabled.
+This separate Terraform root hosts a single-tenant Entra application over HTTPS, with an environment-internal API and private PostgreSQL16. Each environment has its own backend key, resource group, database, registry, application registrations, API audience, client credential and browser-session secret. The existing repository root remains independent.
 
-The database starts empty. The manual seed job loads the fictional organisation through the API and its event log. Use an API image whose `importer/demo.py` contains the desired fixture revision. Never import an institutional database, reuse a local bootstrap key, or upload a local environment file.
+Use `environment=demo` for fictional showcase data and `environment=dev` for separately authorized institutional preparation. Give each environment a distinct `name` and backend key. Production is deliberately excluded from the environment validation. Do not provision a shared future production database or import institutional records without the agreed data and cutover plan.
 
-This is a demonstration, not a production identity design. API-key sign-in is deliberately enabled, and the generated demonstration key grants platform access within this isolated database. Share it only with intended reviewers. Terraform state contains secrets and requires an access-controlled remote backend; never publish state, plans, secret outputs or authenticated links.
+## Identity and access
+
+Supply `tenant_id`, `access_group_object_id`, `access_group_display_name` and `oidc_client_secret_expiry` privately. The pinned group must match its expected name and be security enabled. Only that group is assigned the web User role and the API administrator role. Both enterprise applications require assignment. Each web app has exactly one callback for its own environment; wildcard and cross-environment callbacks are absent.
+
+The API requires its own v2 audience, delegated `access_as_user` scope, assigned administrator role and exact authorized web client. Administrator access comes from the current validated token, not a saved email allowlist. Only web-to-API delegated consent is granted; no Microsoft Graph data permissions are granted to the application. The web client credential has an explicit private expiry. Image pulls use a separate managed identity, and registry administrator credentials are disabled.
+
+API-key authentication and the manual key sign-in form are disabled by default. Generated legacy keys and their seed/retirement jobs are absent after cutover. Terraform state contains secrets and requires an access-controlled remote backend. Never publish state, plans, secret outputs or authenticated links.
 
 ## Deploy
 
-Use the established deployment identity and an Azure AD authenticated storage backend. Supply subscription and backend values privately; they do not belong in this repository.
+Use the established deployment identity and an Azure AD authenticated storage backend. Supply subscription, identity and backend values in private files outside the repository.
 
 ```sh
 terraform init -backend-config=backend.hcl
 terraform validate
-terraform plan -out=bootstrap.tfplan
-terraform apply bootstrap.tfplan
+terraform plan -var-file=environment.tfvars -out=environment.tfplan
 ```
 
-Bootstrap creates hosting, networking, the registry and database. Build each reviewed source revision using the registry returned by `registry_name`; pin the resulting image digests in private variables. The registry supports standard Linux amd64 builds. For private repositories, upload an archive of the pinned committed source using the authenticated build-source upload operation; do not make the repository public or place a Git token in a build argument. An authenticated local Azure CLI can upload a clean source directory with the commands below. Exclude environment files, working changes, dependencies and local build output from its context.
+Bootstrap hosting and identity before application delivery as required by the deployment plan. When a reviewed targeted identity bootstrap is necessary, follow it with a complete saved application plan and a final full no-change plan; targeted plans are not the normal steady-state workflow.
+
+Build the reviewed API and web revisions as Linux amd64 images. For private repositories, upload an archive of committed source through the authenticated build-source upload operation. Do not make a repository public for a build, place a Git credential in build arguments, or upload a local environment file. An authenticated Azure CLI can upload a clean source directory:
 
 ```sh
 az acr build --registry <registry> --image api:<revision> <clean-api-source-directory>
 az acr build --registry <registry> --image web:<revision> <clean-web-source-directory>
 ```
 
-Set `deploy_apps=true`, `api_image=api@sha256:<digest>` and `web_image=web@sha256:<digest>` in the private variable file, then review and apply the application plan. Keep these values for subsequent plans; changing `deploy_apps` back to false would remove the applications and seed job.
+Set `deploy_apps=true`, `api_image=api@sha256:<digest>` and `web_image=web@sha256:<digest>` in the private variables. Review and apply the saved full plan. Retain these values for later plans; omitting `deploy_apps=true` plans application removal.
 
 ```sh
-terraform plan -var-file=demo.tfvars -out=applications.tfplan
+terraform plan -var-file=environment.tfvars -out=applications.tfplan
 terraform apply applications.tfplan
 ```
 
-Start the declared manual seed job once, then check its execution and application health before sharing the `web_url` output. The fixture loader matches existing records, but re-running it is not a reset or a repair for partly completed stock movements. Investigate a failed execution before restarting it.
+Verify an assigned user's real SSO sign-in, effective API administrator access, rejection of unassigned identities and old key sessions, dashboard data, Network relationships, Systems, Consumables and mobile layout before sharing the URL.
 
-```sh
-az containerapp job start --resource-group <group> --name cellarum-demo-seed
-az containerapp job execution list --resource-group <group> --name cellarum-demo-seed
-```
+## Retire an existing bootstrap key
 
-Retrieve the sensitive `demo_key` output only into a private credential channel. Use the app's existing API-key sign-in form. The fragment sign-in helper is deliberately limited to localhost and refuses hosted demo links. Never put the key in query parameters. Verify dashboard counts, a Network workspace, a Systems relationship view, Consumables and an asset record in the deployed app.
+`allow_legacy_api_keys_during_cutover` defaults to false. Its temporary true value is only for a reviewed migration of an existing keyed demonstration. Even during that interval the web key form is disabled and its browser-session secret rotates; only the internal API temporarily accepts the retained credential until SSO administrator access is proven.
+
+The temporary retirement job identifies the exact configured bootstrap prefix, requires its expected name/platform-admin scope and no domain limits, revokes only that key through the existing API, then verifies that it receives401. Invoke it only after actual SSO administrator verification. Its replica retry limit is zero. Inspect a failed execution before any retry; it deliberately refuses an already unusable credential because it cannot independently prove the persisted record's state.
+
+Finish by setting the cutover flag back to false and applying the reviewed cleanup plan. That removes bootstrap secrets, both temporary jobs and legacy random-key resources and disables API-key authentication. Verify the old persisted key is revoked, old browser cookies cannot authorize, and the final complete plan reports no changes. The seed job is restricted to the fictional demo environment; it cannot run for real-data Dev.
 
 ## Operation and retirement
 
-The web app and API keep one replica warm. PostgreSQL and the registry continue to incur costs while retained; this is not a free or automatically expiring stack. Review usage and explicitly retire the isolated root when the demonstration is no longer required. Retain the backend and private deployment variables until retirement is complete. Do not destroy an environment with wanted demonstration edits without first exporting them.
+The API and database have no public application ingress. PostgreSQL retains seven-day backups. One web/API replica stays warm; the web can scale to two. Hosting, PostgreSQL, registry and logging remain metered until explicitly retired, with no automatic expiry.
 
-Changes to identity, ingress, database, credentials and runtime settings remain Terraform changes. Starting the already-declared seed job is an operational invocation, not a configuration change. Do not use portal edits or ad hoc application updates to bypass the saved plan.
+Use pinned image digests for a reviewed web rollback. API migrations and credential rotation need their own assessment; reverting an image does not undo data changes or restore revoked credentials. Retire the isolated environment through a reviewed destroy plan only after preserving wanted records. Keep its backend until resource deletion is complete.
