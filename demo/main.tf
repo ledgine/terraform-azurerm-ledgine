@@ -37,13 +37,18 @@ variable "api_image" {
   default = "api:demo"
 }
 locals {
-  tags          = { application = "Cellarum", environment = var.environment, data = var.environment == "demo" ? "fictional" : "institutional" }
-  bootstrap_key = var.allow_legacy_api_keys_during_cutover ? "cellar_${random_id.key[0].hex}_${random_password.key[0].result}" : null
-  admin_role    = var.environment == "demo" ? "Cellarum.Demo.Admin" : "Cellarum.Dev.Admin"
-  web_url       = "https://${var.name}-web.${azurerm_container_app_environment.main.default_domain}"
+  tags                 = { application = "Cellarum", environment = var.environment, data = var.environment == "demo" ? "fictional" : "institutional" }
+  retain_legacy_secret = var.allow_legacy_api_keys_during_cutover || var.retain_revoked_bootstrap_secret
+  bootstrap_key        = local.retain_legacy_secret ? "cellar_${random_id.key[0].hex}_${random_password.key[0].result}" : null
+  admin_role           = var.environment == "demo" ? "Cellarum.Demo.Admin" : "Cellarum.Dev.Admin"
+  web_url              = "https://${var.name}-web.${azurerm_container_app_environment.main.default_domain}"
 }
 resource "random_id" "suffix" { byte_length = 4 }
 variable "allow_legacy_api_keys_during_cutover" {
+  type    = bool
+  default = false
+}
+variable "retain_revoked_bootstrap_secret" {
   type    = bool
   default = false
 }
@@ -56,11 +61,11 @@ moved {
   to   = random_password.key[0]
 }
 resource "random_id" "key" {
-  count       = var.allow_legacy_api_keys_during_cutover ? 1 : 0
+  count       = local.retain_legacy_secret ? 1 : 0
   byte_length = 4
 }
 resource "random_password" "key" {
-  count   = var.allow_legacy_api_keys_during_cutover ? 1 : 0
+  count   = local.retain_legacy_secret ? 1 : 0
   length  = 48
   special = false
 }
@@ -208,7 +213,7 @@ resource "azurerm_container_app" "api" {
     value = "postgresql+asyncpg://cellarum:${random_password.database.result}@${azurerm_postgresql_flexible_server.database.fqdn}:5432/cellarum?ssl=require"
   }
   dynamic "secret" {
-    for_each = var.allow_legacy_api_keys_during_cutover ? [1] : []
+    for_each = local.retain_legacy_secret ? [1] : []
     content {
       name  = "bootstrap-key"
       value = local.bootstrap_key
