@@ -19,6 +19,10 @@ variable "location" {
   type    = string
   default = "canadacentral"
 }
+variable "database_zone" {
+  type    = string
+  default = "1"
+}
 variable "deploy_apps" {
   type    = bool
   default = false
@@ -69,7 +73,10 @@ resource "azurerm_subnet" "apps" {
   address_prefixes     = ["10.89.0.0/23"]
   delegation {
     name = "container-apps"
-    service_delegation { name = "Microsoft.App/environments" }
+    service_delegation {
+      name    = "Microsoft.App/environments"
+      actions = ["Microsoft.Network/virtualNetworks/subnets/join/action"]
+    }
   }
 }
 resource "azurerm_subnet" "database" {
@@ -77,6 +84,7 @@ resource "azurerm_subnet" "database" {
   resource_group_name  = azurerm_resource_group.demo.name
   virtual_network_name = azurerm_virtual_network.main.name
   address_prefixes     = ["10.89.2.0/24"]
+  service_endpoints    = ["Microsoft.Storage"]
   delegation {
     name = "postgresql"
     service_delegation {
@@ -101,6 +109,7 @@ resource "azurerm_postgresql_flexible_server" "database" {
   resource_group_name           = azurerm_resource_group.demo.name
   location                      = var.location
   version                       = "16"
+  zone                          = var.database_zone
   delegated_subnet_id           = azurerm_subnet.database.id
   private_dns_zone_id           = azurerm_private_dns_zone.database.id
   public_network_access_enabled = false
