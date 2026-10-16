@@ -51,6 +51,10 @@ variable "allow_legacy_api_keys_during_cutover" {
 variable "retain_revoked_bootstrap_secret" {
   type    = bool
   default = false
+  validation {
+    condition     = !var.retain_revoked_bootstrap_secret || var.environment == "demo"
+    error_message = "Retaining a revoked bootstrap secret is restricted to demonstration cleanup."
+  }
 }
 moved {
   from = random_id.key
