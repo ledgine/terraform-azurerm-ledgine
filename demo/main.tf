@@ -350,6 +350,10 @@ resource "azurerm_container_app" "web" {
         value = "false"
       }
       env {
+        name  = "CELLARUM_ENVIRONMENT"
+        value = var.environment
+      }
+      env {
         name        = "AUTH_MICROSOFT_ENTRA_ID_SECRET"
         secret_name = "entra-client-secret"
       }
