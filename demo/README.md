@@ -17,11 +17,11 @@ terraform plan -out=bootstrap.tfplan
 terraform apply bootstrap.tfplan
 ```
 
-Bootstrap creates hosting, networking, the registry and database. Build each reviewed source revision using the registry returned by `registry_name`; pin the resulting image digests in private variables. The registry supports standard Linux amd64 builds from public Git source revisions, without publishing credentials.
+Bootstrap creates hosting, networking, the registry and database. Build each reviewed source revision using the registry returned by `registry_name`; pin the resulting image digests in private variables. The registry supports standard Linux amd64 builds. For private repositories, upload an archive of the pinned committed source using the authenticated build-source upload operation; do not make the repository public or place a Git token in a build argument. An authenticated local Azure CLI can upload a clean source directory with the commands below. Exclude environment files, working changes, dependencies and local build output from its context.
 
 ```sh
-az acr build --registry <registry> --image api:<revision> <api-source>
-az acr build --registry <registry> --image web:<revision> <web-source>
+az acr build --registry <registry> --image api:<revision> <clean-api-source-directory>
+az acr build --registry <registry> --image web:<revision> <clean-web-source-directory>
 ```
 
 Set `deploy_apps=true`, `api_image=api@sha256:<digest>` and `web_image=web@sha256:<digest>` in the private variable file, then review and apply the application plan. Keep these values for subsequent plans; changing `deploy_apps` back to false would remove the applications and seed job.
