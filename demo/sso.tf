@@ -14,6 +14,9 @@ variable "environment" {
   }
 }
 data "azuread_client_config" "deployment" {}
+data "azuread_service_principal" "oidc" {
+  client_id = "00000003-0000-0000-c000-000000000000"
+}
 data "azuread_group" "access" {
   object_id = var.access_group_object_id
   lifecycle {
@@ -82,6 +85,16 @@ resource "azuread_application" "web" {
       type = "Scope"
     }
   }
+  required_resource_access {
+    resource_app_id = data.azuread_service_principal.oidc.client_id
+    dynamic "resource_access" {
+      for_each = toset(["openid", "profile", "email", "offline_access"])
+      content {
+        id   = data.azuread_service_principal.oidc.oauth2_permission_scope_ids[resource_access.value]
+        type = "Scope"
+      }
+    }
+  }
   app_role {
     id                   = random_uuid.web_user_role.result
     allowed_member_types = ["User"]
@@ -120,3 +133,9 @@ resource "azuread_service_principal_delegated_permission_grant" "api" {
 output "sso_web_client_id" { value = azuread_application.web.client_id }
 output "sso_api_client_id" { value = azuread_application.api.client_id }
 output "sso_scope" { value = "api://${azuread_application.api.client_id}/access_as_user" }
+
+resource "azuread_service_principal_delegated_permission_grant" "oidc" {
+  service_principal_object_id          = azuread_service_principal.web.object_id
+  resource_service_principal_object_id = data.azuread_service_principal.oidc.object_id
+  claim_values                         = ["openid", "profile", "email", "offline_access"]
+}

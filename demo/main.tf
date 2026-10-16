@@ -367,7 +367,7 @@ resource "azurerm_container_app" "web" {
     }
   }
   tags       = local.tags
-  depends_on = [azurerm_role_assignment.pull, azuread_app_role_assignment.web_access, azuread_app_role_assignment.api_access, azuread_service_principal_delegated_permission_grant.api]
+  depends_on = [azurerm_role_assignment.pull, azuread_app_role_assignment.web_access, azuread_app_role_assignment.api_access, azuread_service_principal_delegated_permission_grant.api, azuread_service_principal_delegated_permission_grant.oidc]
 }
 resource "azurerm_container_app_job" "seed" {
   count                        = var.deploy_apps && var.environment == "demo" && var.allow_legacy_api_keys_during_cutover ? 1 : 0
