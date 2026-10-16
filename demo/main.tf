@@ -1,0 +1,353 @@
+terraform {
+  required_version = ">= 1.9"
+  required_providers {
+    azurerm = { source = "hashicorp/azurerm", version = "~> 4.0" }
+    random  = { source = "hashicorp/random", version = "~> 3.6" }
+  }
+  backend "azurerm" {}
+}
+provider "azurerm" {
+  features {}
+  subscription_id = var.subscription_id
+}
+variable "subscription_id" { type = string }
+variable "name" {
+  type    = string
+  default = "cellarum-demo"
+}
+variable "location" {
+  type    = string
+  default = "canadacentral"
+}
+variable "deploy_apps" {
+  type    = bool
+  default = false
+}
+variable "web_image" {
+  type    = string
+  default = "web:demo"
+}
+variable "api_image" {
+  type    = string
+  default = "api:demo"
+}
+locals {
+  tags          = { application = "Cellarum", environment = "demo", data = "fictional" }
+  bootstrap_key = "cellar_${random_id.key.hex}_${random_password.key.result}"
+  web_url       = "https://${var.name}-web.${azurerm_container_app_environment.main.default_domain}"
+}
+resource "random_id" "suffix" { byte_length = 4 }
+resource "random_id" "key" { byte_length = 4 }
+resource "random_password" "key" {
+  length  = 48
+  special = false
+}
+resource "random_password" "database" {
+  length  = 40
+  special = false
+}
+resource "random_password" "auth" {
+  length  = 48
+  special = false
+}
+resource "azurerm_resource_group" "demo" {
+  name     = "${var.name}-rg"
+  location = var.location
+  tags     = local.tags
+}
+resource "azurerm_virtual_network" "main" {
+  name                = "${var.name}-vnet"
+  location            = var.location
+  resource_group_name = azurerm_resource_group.demo.name
+  address_space       = ["10.89.0.0/16"]
+  tags                = local.tags
+}
+resource "azurerm_subnet" "apps" {
+  name                 = "apps"
+  resource_group_name  = azurerm_resource_group.demo.name
+  virtual_network_name = azurerm_virtual_network.main.name
+  address_prefixes     = ["10.89.0.0/23"]
+  delegation {
+    name = "container-apps"
+    service_delegation { name = "Microsoft.App/environments" }
+  }
+}
+resource "azurerm_subnet" "database" {
+  name                 = "database"
+  resource_group_name  = azurerm_resource_group.demo.name
+  virtual_network_name = azurerm_virtual_network.main.name
+  address_prefixes     = ["10.89.2.0/24"]
+  delegation {
+    name = "postgresql"
+    service_delegation {
+      name    = "Microsoft.DBforPostgreSQL/flexibleServers"
+      actions = ["Microsoft.Network/virtualNetworks/subnets/join/action"]
+    }
+  }
+}
+resource "azurerm_private_dns_zone" "database" {
+  name                = "${var.name}.postgres.database.azure.com"
+  resource_group_name = azurerm_resource_group.demo.name
+  tags                = local.tags
+}
+resource "azurerm_private_dns_zone_virtual_network_link" "database" {
+  name                  = "database"
+  resource_group_name   = azurerm_resource_group.demo.name
+  private_dns_zone_name = azurerm_private_dns_zone.database.name
+  virtual_network_id    = azurerm_virtual_network.main.id
+}
+resource "azurerm_postgresql_flexible_server" "database" {
+  name                          = "${var.name}-${random_id.suffix.hex}"
+  resource_group_name           = azurerm_resource_group.demo.name
+  location                      = var.location
+  version                       = "16"
+  delegated_subnet_id           = azurerm_subnet.database.id
+  private_dns_zone_id           = azurerm_private_dns_zone.database.id
+  public_network_access_enabled = false
+  administrator_login           = "cellarum"
+  administrator_password        = random_password.database.result
+  storage_mb                    = 32768
+  sku_name                      = "B_Standard_B1ms"
+  backup_retention_days         = 7
+  tags                          = local.tags
+  depends_on                    = [azurerm_private_dns_zone_virtual_network_link.database]
+}
+resource "azurerm_postgresql_flexible_server_database" "main" {
+  name      = "cellarum"
+  server_id = azurerm_postgresql_flexible_server.database.id
+  charset   = "UTF8"
+  collation = "en_US.utf8"
+}
+resource "azurerm_container_registry" "main" {
+  name                = "cellarumdemo${random_id.suffix.hex}"
+  resource_group_name = azurerm_resource_group.demo.name
+  location            = var.location
+  sku                 = "Basic"
+  admin_enabled       = false
+  tags                = local.tags
+}
+resource "azurerm_user_assigned_identity" "pull" {
+  name                = "${var.name}-pull"
+  resource_group_name = azurerm_resource_group.demo.name
+  location            = var.location
+  tags                = local.tags
+}
+resource "azurerm_role_assignment" "pull" {
+  scope                = azurerm_container_registry.main.id
+  role_definition_name = "AcrPull"
+  principal_id         = azurerm_user_assigned_identity.pull.principal_id
+}
+resource "azurerm_log_analytics_workspace" "main" {
+  name                = "${var.name}-logs"
+  location            = var.location
+  resource_group_name = azurerm_resource_group.demo.name
+  sku                 = "PerGB2018"
+  retention_in_days   = 30
+  daily_quota_gb      = 0.1
+  tags                = local.tags
+}
+resource "azurerm_container_app_environment" "main" {
+  name                       = "${var.name}-env"
+  location                   = var.location
+  resource_group_name        = azurerm_resource_group.demo.name
+  log_analytics_workspace_id = azurerm_log_analytics_workspace.main.id
+  infrastructure_subnet_id   = azurerm_subnet.apps.id
+  workload_profile {
+    name                  = "Consumption"
+    workload_profile_type = "Consumption"
+    minimum_count         = 0
+    maximum_count         = 0
+  }
+  tags = local.tags
+}
+resource "azurerm_container_app" "api" {
+  count                        = var.deploy_apps ? 1 : 0
+  name                         = "${var.name}-api"
+  container_app_environment_id = azurerm_container_app_environment.main.id
+  resource_group_name          = azurerm_resource_group.demo.name
+  revision_mode                = "Single"
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.pull.id]
+  }
+  registry {
+    server   = azurerm_container_registry.main.login_server
+    identity = azurerm_user_assigned_identity.pull.id
+  }
+  secret {
+    name  = "database-url"
+    value = "postgresql+asyncpg://cellarum:${random_password.database.result}@${azurerm_postgresql_flexible_server.database.fqdn}:5432/cellarum?ssl=require"
+  }
+  secret {
+    name  = "bootstrap-key"
+    value = local.bootstrap_key
+  }
+  ingress {
+    external_enabled           = false
+    target_port                = 8000
+    allow_insecure_connections = false
+    traffic_weight {
+      latest_revision = true
+      percentage      = 100
+    }
+  }
+  template {
+    min_replicas = 1
+    max_replicas = 1
+    container {
+      name   = "api"
+      image  = "${azurerm_container_registry.main.login_server}/${var.api_image}"
+      cpu    = 0.5
+      memory = "1Gi"
+      env {
+        name        = "DATABASE_URL"
+        secret_name = "database-url"
+      }
+      env {
+        name        = "BOOTSTRAP_API_KEY"
+        secret_name = "bootstrap-key"
+      }
+      startup_probe {
+        transport               = "HTTP"
+        path                    = "/healthz"
+        port                    = 8000
+        interval_seconds        = 10
+        failure_count_threshold = 30
+      }
+      liveness_probe {
+        transport = "HTTP"
+        path      = "/healthz"
+        port      = 8000
+      }
+      readiness_probe {
+        transport = "HTTP"
+        path      = "/healthz"
+        port      = 8000
+      }
+    }
+  }
+  tags       = local.tags
+  depends_on = [azurerm_role_assignment.pull, azurerm_postgresql_flexible_server_database.main]
+}
+resource "azurerm_container_app" "web" {
+  count                        = var.deploy_apps ? 1 : 0
+  name                         = "${var.name}-web"
+  container_app_environment_id = azurerm_container_app_environment.main.id
+  resource_group_name          = azurerm_resource_group.demo.name
+  revision_mode                = "Single"
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.pull.id]
+  }
+  registry {
+    server   = azurerm_container_registry.main.login_server
+    identity = azurerm_user_assigned_identity.pull.id
+  }
+  secret {
+    name  = "auth-secret"
+    value = random_password.auth.result
+  }
+  ingress {
+    external_enabled           = true
+    target_port                = 3000
+    allow_insecure_connections = false
+    traffic_weight {
+      latest_revision = true
+      percentage      = 100
+    }
+  }
+  template {
+    min_replicas = 1
+    max_replicas = 2
+    container {
+      name   = "web"
+      image  = "${azurerm_container_registry.main.login_server}/${var.web_image}"
+      cpu    = 0.5
+      memory = "1Gi"
+      env {
+        name  = "API_URL"
+        value = "https://${azurerm_container_app.api[0].ingress[0].fqdn}"
+      }
+      env {
+        name        = "AUTH_SECRET"
+        secret_name = "auth-secret"
+      }
+      env {
+        name  = "AUTH_TRUST_HOST"
+        value = "true"
+      }
+      env {
+        name  = "AUTH_URL"
+        value = local.web_url
+      }
+      env {
+        name  = "CELLARUM_DEV_LOGIN"
+        value = "true"
+      }
+      env {
+        name  = "CELLARUM_TIME_ZONE"
+        value = "America/Vancouver"
+      }
+      readiness_probe {
+        transport = "HTTP"
+        path      = "/signin"
+        port      = 3000
+      }
+    }
+  }
+  tags       = local.tags
+  depends_on = [azurerm_role_assignment.pull]
+}
+resource "azurerm_container_app_job" "seed" {
+  count                        = var.deploy_apps ? 1 : 0
+  name                         = "${var.name}-seed"
+  location                     = var.location
+  resource_group_name          = azurerm_resource_group.demo.name
+  container_app_environment_id = azurerm_container_app_environment.main.id
+  replica_timeout_in_seconds   = 1800
+  replica_retry_limit          = 0
+  manual_trigger_config {
+    parallelism              = 1
+    replica_completion_count = 1
+  }
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.pull.id]
+  }
+  registry {
+    server   = azurerm_container_registry.main.login_server
+    identity = azurerm_user_assigned_identity.pull.id
+  }
+  secret {
+    name  = "bootstrap-key"
+    value = local.bootstrap_key
+  }
+  template {
+    container {
+      name    = "seed"
+      image   = "${azurerm_container_registry.main.login_server}/${var.api_image}"
+      cpu     = 0.5
+      memory  = "1Gi"
+      command = ["python", "-c"]
+      args    = ["import asyncio,os; from importer.demo import run; raise SystemExit(asyncio.run(run(os.environ['API_URL'],os.environ['BOOTSTRAP_API_KEY'],7,1.0,None,4)))"]
+      env {
+        name  = "API_URL"
+        value = "https://${azurerm_container_app.api[0].ingress[0].fqdn}"
+      }
+      env {
+        name        = "BOOTSTRAP_API_KEY"
+        secret_name = "bootstrap-key"
+      }
+    }
+  }
+  tags       = local.tags
+  depends_on = [azurerm_role_assignment.pull]
+}
+output "registry_name" { value = azurerm_container_registry.main.name }
+output "registry_server" { value = azurerm_container_registry.main.login_server }
+output "resource_group_name" { value = azurerm_resource_group.demo.name }
+output "web_url" { value = local.web_url }
+output "demo_key" {
+  value     = local.bootstrap_key
+  sensitive = true
+}
