@@ -155,6 +155,13 @@ resource "azurerm_postgresql_flexible_server_database" "main" {
   charset   = "UTF8"
   collation = "en_US.utf8"
 }
+# Azure allow-lists extensions per server. The API's money tables need btree_gist for their
+# exclusion constraints (migration 0051); without it the API cannot start.
+resource "azurerm_postgresql_flexible_server_configuration" "extensions" {
+  name      = "azure.extensions"
+  server_id = azurerm_postgresql_flexible_server.database.id
+  value     = "BTREE_GIST"
+}
 resource "azurerm_container_registry" "main" {
   name                = "cellarumdemo${random_id.suffix.hex}"
   resource_group_name = azurerm_resource_group.demo.name
