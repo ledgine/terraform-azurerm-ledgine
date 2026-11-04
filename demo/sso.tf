@@ -139,3 +139,78 @@ resource "azuread_service_principal_delegated_permission_grant" "oidc" {
   resource_service_principal_object_id = data.azuread_service_principal.oidc.object_id
   claim_values                         = ["openid", "profile", "email", "offline_access"]
 }
+
+variable "enable_migration_cli" {
+  type    = bool
+  default = false
+  validation {
+    condition     = !var.enable_migration_cli || var.environment == "dev"
+    error_message = "A migration client may only be enabled for isolated development."
+  }
+}
+resource "random_uuid" "migration_user_role" {
+  count = var.enable_migration_cli ? 1 : 0
+}
+resource "azuread_application" "migration" {
+  count                          = var.enable_migration_cli ? 1 : 0
+  display_name                   = "${var.name} Migration CLI"
+  sign_in_audience               = "AzureADMyOrg"
+  owners                         = [data.azuread_client_config.deployment.object_id]
+  fallback_public_client_enabled = true
+  required_resource_access {
+    resource_app_id = azuread_application.api.client_id
+    resource_access {
+      id   = random_uuid.api_scope.result
+      type = "Scope"
+    }
+  }
+  required_resource_access {
+    resource_app_id = data.azuread_service_principal.oidc.client_id
+    dynamic "resource_access" {
+      for_each = toset(["openid", "profile", "email", "offline_access"])
+      content {
+        id   = data.azuread_service_principal.oidc.oauth2_permission_scope_ids[resource_access.value]
+        type = "Scope"
+      }
+    }
+  }
+  app_role {
+    id                   = random_uuid.migration_user_role[0].result
+    allowed_member_types = ["User"]
+    description          = "Authenticate an authorized development import operator."
+    display_name         = "User"
+    enabled              = true
+    value                = "User"
+  }
+}
+resource "azuread_service_principal" "migration" {
+  count                        = var.enable_migration_cli ? 1 : 0
+  client_id                    = azuread_application.migration[0].client_id
+  app_role_assignment_required = true
+  owners                       = [data.azuread_client_config.deployment.object_id]
+}
+resource "azuread_app_role_assignment" "migration_access" {
+  count               = var.enable_migration_cli ? 1 : 0
+  app_role_id         = random_uuid.migration_user_role[0].result
+  principal_object_id = data.azuread_group.access.object_id
+  resource_object_id  = azuread_service_principal.migration[0].object_id
+}
+resource "azuread_service_principal_delegated_permission_grant" "migration_api" {
+  count                                = var.enable_migration_cli ? 1 : 0
+  service_principal_object_id          = azuread_service_principal.migration[0].object_id
+  resource_service_principal_object_id = azuread_service_principal.api.object_id
+  claim_values                         = ["access_as_user"]
+  depends_on                           = [azuread_application_identifier_uri.api]
+}
+resource "azuread_service_principal_delegated_permission_grant" "migration_oidc" {
+  count                                = var.enable_migration_cli ? 1 : 0
+  service_principal_object_id          = azuread_service_principal.migration[0].object_id
+  resource_service_principal_object_id = data.azuread_service_principal.oidc.object_id
+  claim_values                         = ["openid", "profile", "email", "offline_access"]
+}
+output "migration_client_id" {
+  value = try(azuread_application.migration[0].client_id, null)
+}
+output "internal_api_url" {
+  value = var.deploy_apps ? "https://${azurerm_container_app.api[0].ingress[0].fqdn}" : null
+}

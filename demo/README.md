@@ -53,3 +53,9 @@ After successful revocation, set the cutover flag to false and temporarily set `
 The API and database have no public application ingress. PostgreSQL retains seven-day backups. One web/API replica stays warm; the web can scale to two. Hosting, PostgreSQL, registry and logging remain metered until explicitly retired, with no automatic expiry.
 
 Use pinned image digests for a reviewed web rollback. API migrations and credential rotation need their own assessment; reverting an image does not undo data changes or restore revoked credentials. Retire the isolated environment through a reviewed destroy plan only after preserving wanted records. Keep its backend until resource deletion is complete.
+
+## Private development migration client
+
+An explicitly enabled Dev-only migration client is a single-tenant public native application with no client secret. Only the pinned security group is assigned access. Consent is limited to this Dev API and the four basic OpenID Connect scopes; its client ID is added only to the Dev API's allowed-client list. Demo cannot enable this client or legacy bootstrap cutover for development.
+
+The API keeps environment-internal ingress. The CLI registration does not make it reachable from an operator laptop or even an arbitrary peered subnet. Actual imports require a reviewed, bounded runner inside the same Container Apps environment, with private source access and an agreed device-authentication and source-volume workflow. Tokens remain in memory, source connections are read only, and logs contain counts rather than records or credentials. Provisioning the empty Dev stack is not an import or a production cutover.

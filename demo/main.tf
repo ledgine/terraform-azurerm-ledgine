@@ -20,6 +20,14 @@ variable "location" {
   type    = string
   default = "canadacentral"
 }
+variable "network_cidr" {
+  type    = string
+  default = "10.89.0.0/16"
+  validation {
+    condition     = can(cidrnetmask(var.network_cidr)) && try(split("/", var.network_cidr)[1], "") == "16"
+    error_message = "Provide a dedicated IPv4 /16 network for this environment."
+  }
+}
 variable "database_zone" {
   type    = string
   default = "1"
@@ -47,6 +55,10 @@ resource "random_id" "suffix" { byte_length = 4 }
 variable "allow_legacy_api_keys_during_cutover" {
   type    = bool
   default = false
+  validation {
+    condition     = !var.allow_legacy_api_keys_during_cutover || var.environment == "demo"
+    error_message = "Legacy bootstrap cutover is restricted to an existing fictional demo."
+  }
 }
 variable "retain_revoked_bootstrap_secret" {
   type    = bool
@@ -91,14 +103,14 @@ resource "azurerm_virtual_network" "main" {
   name                = "${var.name}-vnet"
   location            = var.location
   resource_group_name = azurerm_resource_group.demo.name
-  address_space       = ["10.89.0.0/16"]
+  address_space       = [var.network_cidr]
   tags                = local.tags
 }
 resource "azurerm_subnet" "apps" {
   name                 = "apps"
   resource_group_name  = azurerm_resource_group.demo.name
   virtual_network_name = azurerm_virtual_network.main.name
-  address_prefixes     = ["10.89.0.0/23"]
+  address_prefixes     = [cidrsubnet(var.network_cidr, 7, 0)]
   delegation {
     name = "container-apps"
     service_delegation {
@@ -111,7 +123,7 @@ resource "azurerm_subnet" "database" {
   name                 = "database"
   resource_group_name  = azurerm_resource_group.demo.name
   virtual_network_name = azurerm_virtual_network.main.name
-  address_prefixes     = ["10.89.2.0/24"]
+  address_prefixes     = [cidrsubnet(var.network_cidr, 8, 2)]
   service_endpoints    = ["Microsoft.Storage"]
   delegation {
     name = "postgresql"
@@ -163,7 +175,7 @@ resource "azurerm_postgresql_flexible_server_configuration" "extensions" {
   value     = "BTREE_GIST"
 }
 resource "azurerm_container_registry" "main" {
-  name                = "cellarumdemo${random_id.suffix.hex}"
+  name                = "${replace(var.name, "-", "")}${random_id.suffix.hex}"
   resource_group_name = azurerm_resource_group.demo.name
   location            = var.location
   sku                 = "Basic"
@@ -275,7 +287,7 @@ resource "azurerm_container_app" "api" {
           OIDC_AUDIENCE             = azuread_application.api.client_id
           OIDC_REQUIRED_ROLES       = jsonencode([local.admin_role])
           OIDC_REQUIRED_SCOPES      = jsonencode(["access_as_user"])
-          OIDC_ALLOWED_CLIENT_IDS   = jsonencode([azuread_application.web.client_id])
+          OIDC_ALLOWED_CLIENT_IDS   = jsonencode(concat([azuread_application.web.client_id], var.enable_migration_cli ? [azuread_application.migration[0].client_id] : []))
           OIDC_PLATFORM_ADMIN_ROLES = jsonencode([local.admin_role])
           OIDC_EMAIL_TRUSTED        = "true"
           API_KEY_AUTH_ENABLED      = var.allow_legacy_api_keys_during_cutover ? "true" : "false"
@@ -385,6 +397,10 @@ resource "azurerm_container_app" "web" {
           name  = env.key
           value = env.value
         }
+      }
+      env {
+        name  = "CELLARUM_ENVIRONMENT"
+        value = var.environment
       }
       env {
         name  = "CELLARUM_TIME_ZONE"
