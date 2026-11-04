@@ -175,21 +175,10 @@ resource "azurerm_container_registry" "main" {
   admin_enabled       = false
   tags                = local.tags
 }
-resource "azurerm_user_assigned_identity" "pull" {
-  name                = "${var.name}-pull"
-  resource_group_name = azurerm_resource_group.demo.name
-  location            = var.location
-  tags                = local.tags
-}
-resource "azurerm_role_assignment" "pull" {
-  scope                = azurerm_container_registry.main.id
-  role_definition_name = "AcrPull"
-  principal_id         = azurerm_user_assigned_identity.pull.principal_id
-}
 # Image pulls use a shared user-assigned identity the deployment already runs, named by
 # registry_pull_identity_name and registry_pull_identity_resource_group, rather than one per
 # environment. It gets AcrPull on this registry before any app names it. The environment's own
-# pull identity stays attached until the switch is verified, then a later change removes it.
+# pull identity was removed once every app pulled through the shared one.
 variable "registry_pull_identity_name" {
   description = "Existing user-assigned identity the container apps pull images with."
   type        = string
@@ -240,7 +229,7 @@ resource "azurerm_container_app" "api" {
   workload_profile_name        = "Consumption"
   identity {
     type         = "UserAssigned"
-    identity_ids = [data.azurerm_user_assigned_identity.registry_pull.id, azurerm_user_assigned_identity.pull.id]
+    identity_ids = [data.azurerm_user_assigned_identity.registry_pull.id]
   }
   registry {
     server   = azurerm_container_registry.main.login_server
@@ -321,7 +310,7 @@ resource "azurerm_container_app" "api" {
     }
   }
   tags       = local.tags
-  depends_on = [azurerm_role_assignment.registry_pull, azurerm_role_assignment.pull, azurerm_postgresql_flexible_server_database.main]
+  depends_on = [azurerm_role_assignment.registry_pull, azurerm_postgresql_flexible_server_database.main]
 }
 resource "azurerm_container_app" "web" {
   count                        = var.deploy_apps ? 1 : 0
@@ -332,7 +321,7 @@ resource "azurerm_container_app" "web" {
   workload_profile_name        = "Consumption"
   identity {
     type         = "UserAssigned"
-    identity_ids = [data.azurerm_user_assigned_identity.registry_pull.id, azurerm_user_assigned_identity.pull.id]
+    identity_ids = [data.azurerm_user_assigned_identity.registry_pull.id]
   }
   registry {
     server   = azurerm_container_registry.main.login_server
@@ -414,7 +403,7 @@ resource "azurerm_container_app" "web" {
     }
   }
   tags       = local.tags
-  depends_on = [azurerm_role_assignment.registry_pull, azurerm_role_assignment.pull, azuread_app_role_assignment.web_access, azuread_app_role_assignment.api_access, azuread_service_principal_delegated_permission_grant.api, azuread_service_principal_delegated_permission_grant.oidc]
+  depends_on = [azurerm_role_assignment.registry_pull, azuread_app_role_assignment.web_access, azuread_app_role_assignment.api_access, azuread_service_principal_delegated_permission_grant.api, azuread_service_principal_delegated_permission_grant.oidc]
 }
 resource "azurerm_container_app_job" "seed" {
   count                        = var.deploy_apps && var.environment == "demo" && var.allow_legacy_api_keys_during_cutover ? 1 : 0
@@ -431,7 +420,7 @@ resource "azurerm_container_app_job" "seed" {
   }
   identity {
     type         = "UserAssigned"
-    identity_ids = [data.azurerm_user_assigned_identity.registry_pull.id, azurerm_user_assigned_identity.pull.id]
+    identity_ids = [data.azurerm_user_assigned_identity.registry_pull.id]
   }
   registry {
     server   = azurerm_container_registry.main.login_server
@@ -460,7 +449,7 @@ resource "azurerm_container_app_job" "seed" {
     }
   }
   tags       = local.tags
-  depends_on = [azurerm_role_assignment.registry_pull, azurerm_role_assignment.pull]
+  depends_on = [azurerm_role_assignment.registry_pull]
 }
 resource "azurerm_container_app_job" "retire_legacy_key" {
   count                        = var.deploy_apps && var.environment == "demo" && var.allow_legacy_api_keys_during_cutover ? 1 : 0
@@ -477,7 +466,7 @@ resource "azurerm_container_app_job" "retire_legacy_key" {
   }
   identity {
     type         = "UserAssigned"
-    identity_ids = [data.azurerm_user_assigned_identity.registry_pull.id, azurerm_user_assigned_identity.pull.id]
+    identity_ids = [data.azurerm_user_assigned_identity.registry_pull.id]
   }
   registry {
     server   = azurerm_container_registry.main.login_server
@@ -506,7 +495,7 @@ resource "azurerm_container_app_job" "retire_legacy_key" {
     }
   }
   tags       = local.tags
-  depends_on = [azurerm_role_assignment.registry_pull, azurerm_role_assignment.pull]
+  depends_on = [azurerm_role_assignment.registry_pull]
 }
 output "registry_name" { value = azurerm_container_registry.main.name }
 output "registry_server" { value = azurerm_container_registry.main.login_server }
