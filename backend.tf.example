@@ -3,6 +3,6 @@ terraform {
     resource_group_name  = "terraform-state-rg"
     storage_account_name = "REPLACE"
     container_name       = "tfstate"
-    key                  = "cellarum.tfstate"
+    key                  = "ledgine.tfstate"
   }
 }
