@@ -1,6 +1,6 @@
-# Cellarum Azure Terraform wiki
+# Ledgine Azure Terraform wiki
 
-This repository is the Azure deployment foundation for Cellarum. The current root configures the AzureRM provider and a tagged product resource group. Additional hosting, database and identity services remain planned until their resources are added to source.
+This repository is the Azure deployment foundation for Ledgine. The current root configures the AzureRM provider and a tagged product resource group. Additional hosting, database and identity services remain planned until their resources are added to source.
 
 ## Source map
 
@@ -20,7 +20,7 @@ A consuming deployment owns its backend, Azure identity, configuration and opera
 
 Follow the README to initialize an explicitly selected backend. Format and validate Terraform changes, then review the exact plan against the intended environment before applying. Preserve an existing backend and retained resources when resuming a deployment.
 
-The [AWS components](https://github.com/cellarum/terraform-aws-cellarum) and [Docker stack](https://github.com/cellarum/selfhosted-docker-cellarum) are related deployment targets. Their implementation status is independent of this root.
+The [AWS components](https://github.com/ledgine/terraform-aws-ledgine) and [Docker stack](https://github.com/ledgine/selfhosted-docker-ledgine) are related deployment targets. Their implementation status is independent of this root.
 
 ## Documentation ownership
 
