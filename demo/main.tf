@@ -238,8 +238,11 @@ resource "azurerm_container_app" "api" {
   revision_mode                = "Single"
   workload_profile_name        = "Consumption"
   identity {
-    type         = "UserAssigned"
-    identity_ids = [data.azurerm_user_assigned_identity.registry_pull.id]
+    type = "UserAssigned"
+    identity_ids = concat(
+      [data.azurerm_user_assigned_identity.registry_pull.id],
+      var.database_entra_workloads_enabled ? [azurerm_user_assigned_identity.database["api"].id] : [],
+    )
   }
   registry {
     server   = azurerm_container_registry.main.login_server
@@ -275,7 +278,18 @@ resource "azurerm_container_app" "api" {
       memory = "1Gi"
       env {
         name        = "DATABASE_URL"
-        secret_name = "database-url"
+        secret_name = var.database_entra_api_enabled ? null : "database-url"
+        value       = var.database_entra_api_enabled ? local.database_entra_urls["api"] : null
+      }
+      dynamic "env" {
+        for_each = var.database_entra_api_enabled ? {
+          DATABASE_ENTRA_CLIENT_ID = azurerm_user_assigned_identity.database["api"].client_id
+          MIGRATE_ON_STARTUP       = "false"
+        } : {}
+        content {
+          name  = env.key
+          value = env.value
+        }
       }
       dynamic "env" {
         for_each = var.allow_legacy_api_keys_during_cutover ? [1] : []
