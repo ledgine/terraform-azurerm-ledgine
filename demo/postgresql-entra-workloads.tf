@@ -20,6 +20,17 @@ variable "database_entra_api_enabled" {
   }
 }
 
+variable "database_entra_only_enabled" {
+  description = "Disable password sign-in on the existing Dev server after validating API, migration and recovery with Entra."
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.database_entra_only_enabled || var.database_entra_api_enabled
+    error_message = "Entra-only authentication requires the Entra API configuration."
+  }
+}
+
 resource "azurerm_user_assigned_identity" "database" {
   for_each = var.database_entra_workloads_enabled ? toset(["api", "migrate"]) : toset([])
 

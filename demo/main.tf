@@ -160,7 +160,7 @@ resource "azurerm_postgresql_flexible_server" "database" {
     for_each = var.database_entra_admin_group == null ? [] : [var.database_entra_admin_group]
     content {
       active_directory_auth_enabled = true
-      password_auth_enabled         = true
+      password_auth_enabled         = !var.database_entra_only_enabled
       tenant_id                     = var.tenant_id
     }
   }
