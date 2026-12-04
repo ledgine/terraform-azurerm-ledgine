@@ -155,11 +155,21 @@ resource "azurerm_postgresql_flexible_server" "database" {
   public_network_access_enabled = false
   administrator_login           = "cellarum"
   administrator_password        = random_password.database.result
-  storage_mb                    = 32768
-  sku_name                      = "B_Standard_B1ms"
-  backup_retention_days         = 7
-  tags                          = local.tags
-  depends_on                    = [azurerm_private_dns_zone_virtual_network_link.database]
+
+  dynamic "authentication" {
+    for_each = var.database_entra_admin_group == null ? [] : [var.database_entra_admin_group]
+    content {
+      active_directory_auth_enabled = true
+      password_auth_enabled         = true
+      tenant_id                     = var.tenant_id
+    }
+  }
+
+  storage_mb            = 32768
+  sku_name              = "B_Standard_B1ms"
+  backup_retention_days = 7
+  tags                  = local.tags
+  depends_on            = [azurerm_private_dns_zone_virtual_network_link.database]
 }
 resource "azurerm_postgresql_flexible_server_database" "main" {
   name      = "cellarum"
