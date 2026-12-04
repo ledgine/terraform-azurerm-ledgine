@@ -6,13 +6,21 @@ Terraform (azurerm) for the Ledgine platform, mirroring the terraform-azurerm-re
 
 Planned resources, added as the platform needs them: PostgreSQL Flexible Server, container hosting for the API and MCP server (Container Apps or App Service), Key Vault with app settings as Key Vault references, Log Analytics, Front Door if the web app needs it. Deploy identity: managed identity, never service-principal secrets.
 
-Initialize with a real backend config first:
+## First install
+
+Copy the Ledgine inputs and the backend example. Set the real storage account in
+`backend.tf` before initializing.
 
 ```
+cp terraform.tfvars.example terraform.tfvars
 cp backend.tf.example backend.tf
 terraform init
 ```
 
-## Names kept from before the rename
+The example inputs create `ledgine-rg` and the backend example uses `ledgine.tfstate`.
 
-The product was called Cellarum before it became Ledgine. `product_name` still defaults to `cellarum`, because it builds the resource group name and changing it replaces the resource group. New installs can set `ledgine`. The example backend key is now `ledgine.tfstate`; an existing deployment keeps the state key it already uses.
+## Existing deployments
+
+Keep the current inputs and backend when upgrading. Terraform derives the resource group name
+from `product_name`. An existing deployment that relied on the implicit `cellarum` value can
+set it explicitly to keep `cellarum-rg`. Changing that value would replace the resource group.
