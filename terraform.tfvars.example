@@ -1,0 +1,2 @@
+# Copy to terraform.tfvars for a first install.
+product_name = "ledgine"
