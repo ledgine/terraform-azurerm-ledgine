@@ -47,6 +47,15 @@ locals {
   }
 }
 
+# Migration 0051 installs btree_gist for exclusion constraints.
+resource "azurerm_postgresql_flexible_server_configuration" "database_extensions" {
+  count = var.database_entra_workloads_enabled ? 1 : 0
+
+  name      = "azure.extensions"
+  server_id = azurerm_postgresql_flexible_server.database.id
+  value     = "BTREE_GIST"
+}
+
 resource "azurerm_container_app_job" "database_migrate" {
   count = var.database_entra_workloads_enabled ? 1 : 0
 
@@ -101,5 +110,6 @@ resource "azurerm_container_app_job" "database_migrate" {
   depends_on = [
     azurerm_role_assignment.registry_pull,
     azurerm_postgresql_flexible_server_active_directory_administrator.pilot,
+    azurerm_postgresql_flexible_server_configuration.database_extensions,
   ]
 }
