@@ -6,6 +6,8 @@ Use `environment=demo` for fictional showcase data and `environment=dev` for sep
 
 ## Identity and access
 
+Set `application_display_name_prefix` to give the API and web registrations a display label independent of the deployment's Terraform `name`. The setting defaults to `name`. Changing it updates only the application registration display names.
+
 Supply `tenant_id`, `access_group_object_id`, `access_group_display_name` and `oidc_client_secret_expiry` privately. The pinned group must match its expected name and be security enabled. Only that group is assigned the web User role and the API administrator role. Both enterprise applications require assignment. Each web app has exactly one callback for its own environment; wildcard and cross-environment callbacks are absent.
 
 The API requires its own v2 audience, delegated `access_as_user` scope, assigned administrator role and exact authorized web client. Administrator access comes from the current validated token, not a saved email allowlist. Consent covers web-to-API access and the four basic OpenID Connect scopes (`openid`, `profile`, `email`, `offline_access`) used for sign-in and session renewal. No Microsoft Graph data permissions, such as User.Read or group access, are granted to the application. The web client credential has an explicit private expiry. Image pulls use an existing shared user-assigned identity named by `registry_pull_identity_name` and `registry_pull_identity_resource_group`, granted AcrPull on the environment's registry; registry administrator credentials are disabled.
