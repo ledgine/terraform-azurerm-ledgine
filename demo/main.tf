@@ -192,20 +192,37 @@ resource "azurerm_role_assignment" "registry_pull" {
   principal_id         = data.azurerm_user_assigned_identity.registry_pull.principal_id
   principal_type       = "ServicePrincipal"
 }
+variable "container_app_logging_mode" {
+  description = "Use direct workspace logging, Azure Monitor diagnostic settings, or Azure Monitor with workspace local authentication disabled."
+  type        = string
+  default     = "legacy"
+
+  validation {
+    condition     = contains(["legacy", "azure-monitor", "azure-monitor-entra-only"], var.container_app_logging_mode)
+    error_message = "Choose legacy, azure-monitor, or azure-monitor-entra-only."
+  }
+}
+
+locals {
+  use_azure_monitor_logs = var.container_app_logging_mode != "legacy"
+}
+
 resource "azurerm_log_analytics_workspace" "main" {
-  name                = "${var.name}-logs"
-  location            = var.location
-  resource_group_name = azurerm_resource_group.demo.name
-  sku                 = "PerGB2018"
-  retention_in_days   = 30
-  daily_quota_gb      = 0.1
-  tags                = local.tags
+  name                         = "${var.name}-logs"
+  location                     = var.location
+  resource_group_name          = azurerm_resource_group.demo.name
+  sku                          = "PerGB2018"
+  retention_in_days            = 30
+  daily_quota_gb               = 0.1
+  local_authentication_enabled = var.container_app_logging_mode != "azure-monitor-entra-only"
+  tags                         = local.tags
 }
 resource "azurerm_container_app_environment" "main" {
   name                       = "${var.name}-env"
   location                   = var.location
   resource_group_name        = azurerm_resource_group.demo.name
-  log_analytics_workspace_id = azurerm_log_analytics_workspace.main.id
+  logs_destination           = local.use_azure_monitor_logs ? "azure-monitor" : null
+  log_analytics_workspace_id = local.use_azure_monitor_logs ? null : azurerm_log_analytics_workspace.main.id
   infrastructure_subnet_id   = azurerm_subnet.apps.id
   workload_profile {
     name                  = "Consumption"
@@ -215,6 +232,23 @@ resource "azurerm_container_app_environment" "main" {
   }
   tags = local.tags
 }
+
+resource "azurerm_monitor_diagnostic_setting" "container_app_logs" {
+  count                          = local.use_azure_monitor_logs ? 1 : 0
+  name                           = "container-app-logs"
+  target_resource_id             = azurerm_container_app_environment.main.id
+  log_analytics_workspace_id     = azurerm_log_analytics_workspace.main.id
+  log_analytics_destination_type = "Dedicated"
+
+  enabled_log {
+    category = "ContainerAppConsoleLogs"
+  }
+
+  enabled_log {
+    category = "ContainerAppSystemLogs"
+  }
+}
+
 resource "azurerm_container_app" "api" {
   count                        = var.deploy_apps ? 1 : 0
   name                         = "${var.name}-api"
