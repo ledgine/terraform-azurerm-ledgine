@@ -155,11 +155,21 @@ resource "azurerm_postgresql_flexible_server" "database" {
   public_network_access_enabled = false
   administrator_login           = "cellarum"
   administrator_password        = random_password.database.result
-  storage_mb                    = 32768
-  sku_name                      = "B_Standard_B1ms"
-  backup_retention_days         = 7
-  tags                          = local.tags
-  depends_on                    = [azurerm_private_dns_zone_virtual_network_link.database]
+
+  dynamic "authentication" {
+    for_each = var.database_entra_admin_group == null ? [] : [var.database_entra_admin_group]
+    content {
+      active_directory_auth_enabled = true
+      password_auth_enabled         = !var.database_entra_only_enabled
+      tenant_id                     = var.tenant_id
+    }
+  }
+
+  storage_mb            = 32768
+  sku_name              = "B_Standard_B1ms"
+  backup_retention_days = 7
+  tags                  = local.tags
+  depends_on            = [azurerm_private_dns_zone_virtual_network_link.database]
 }
 resource "azurerm_postgresql_flexible_server_database" "main" {
   name      = "cellarum"
@@ -228,8 +238,11 @@ resource "azurerm_container_app" "api" {
   revision_mode                = "Single"
   workload_profile_name        = "Consumption"
   identity {
-    type         = "UserAssigned"
-    identity_ids = [data.azurerm_user_assigned_identity.registry_pull.id]
+    type = "UserAssigned"
+    identity_ids = concat(
+      [data.azurerm_user_assigned_identity.registry_pull.id],
+      var.database_entra_workloads_enabled ? [azurerm_user_assigned_identity.database["api"].id] : [],
+    )
   }
   registry {
     server   = azurerm_container_registry.main.login_server
@@ -265,7 +278,18 @@ resource "azurerm_container_app" "api" {
       memory = "1Gi"
       env {
         name        = "DATABASE_URL"
-        secret_name = "database-url"
+        secret_name = var.database_entra_api_enabled ? null : "database-url"
+        value       = var.database_entra_api_enabled ? local.database_entra_urls["api"] : null
+      }
+      dynamic "env" {
+        for_each = var.database_entra_api_enabled ? {
+          DATABASE_ENTRA_CLIENT_ID = azurerm_user_assigned_identity.database["api"].client_id
+          MIGRATE_ON_STARTUP       = "false"
+        } : {}
+        content {
+          name  = env.key
+          value = env.value
+        }
       }
       dynamic "env" {
         for_each = var.allow_legacy_api_keys_during_cutover ? [1] : []
