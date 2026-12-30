@@ -5,6 +5,21 @@ variable "tenant_id" { type = string }
 variable "oidc_client_secret_expiry" { type = string }
 variable "access_group_object_id" { type = string }
 variable "access_group_display_name" { type = string }
+variable "application_display_name_prefix" {
+  description = "Optional label prefix for the Entra application registrations. Defaults to the deployment name."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.application_display_name_prefix == null ? true : trimspace(var.application_display_name_prefix) != ""
+    error_message = "The application display name prefix must contain a visible character."
+  }
+}
+
+locals {
+  application_display_name_prefix = coalesce(var.application_display_name_prefix, var.name)
+}
+
 variable "environment" {
   type    = string
   default = "demo"
@@ -30,7 +45,7 @@ resource "random_uuid" "api_scope" {}
 resource "random_uuid" "api_admin_role" {}
 resource "random_uuid" "web_user_role" {}
 resource "azuread_application" "api" {
-  display_name     = "${var.name} API"
+  display_name     = "${local.application_display_name_prefix} API"
   sign_in_audience = "AzureADMyOrg"
   owners           = [data.azuread_client_config.deployment.object_id]
   api {
@@ -68,7 +83,7 @@ resource "azuread_service_principal" "api" {
   owners                       = [data.azuread_client_config.deployment.object_id]
 }
 resource "azuread_application" "web" {
-  display_name     = "${var.name} Web"
+  display_name     = "${local.application_display_name_prefix} Web"
   sign_in_audience = "AzureADMyOrg"
   owners           = [data.azuread_client_config.deployment.object_id]
   web {
@@ -153,7 +168,7 @@ resource "random_uuid" "migration_user_role" {
 }
 resource "azuread_application" "migration" {
   count                          = var.enable_migration_cli ? 1 : 0
-  display_name                   = "${var.name} Migration CLI"
+  display_name                   = "${local.application_display_name_prefix} Migration CLI"
   sign_in_audience               = "AzureADMyOrg"
   owners                         = [data.azuread_client_config.deployment.object_id]
   fallback_public_client_enabled = true
